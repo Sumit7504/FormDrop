@@ -1,6 +1,7 @@
 import { createApp } from "./app";
 import { connectDatabase, disconnectDatabase } from "./config/db";
 import { loadEnv } from "./config/env";
+import { User } from "./models/User";
 
 async function startServer(): Promise<void> {
   const env = loadEnv();
@@ -13,6 +14,7 @@ async function startServer(): Promise<void> {
 
   try {
     await connectDatabase(uri);
+    await User.init();
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to connect to MongoDB.";
@@ -20,7 +22,11 @@ async function startServer(): Promise<void> {
     process.exit(1);
   }
 
-  const app = createApp();
+  const app = createApp({
+    NODE_ENV: env.NODE_ENV,
+    APP_URL: env.APP_URL,
+    JWT_SECRET: env.JWT_SECRET,
+  });
   const server = app.listen(env.PORT, () => {
     console.log(`Server listening on port ${env.PORT} (${env.NODE_ENV})`);
   });

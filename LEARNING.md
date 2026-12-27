@@ -34,3 +34,31 @@ Plain-language guide to every file created in each phase.
   - `GET /api/health` returns `503` when disconnected
   - Unknown routes return `404` in the standard error format
   - Invalid JSON returns `400` in the standard error format
+
+## Phase 2: Sign-up, login, logout
+
+### New source files
+
+- **`server/src/models/User.ts`** — Defines the MongoDB `User` model with `email` (unique, lowercase, trimmed), `passwordHash` (excluded from queries by default via `select: false`), `emailVerifiedAt` (default `null`), and `tokenVersion` (default `0`, used to revoke old sessions on logout and later password resets). Also exports `toPublicUser`, which strips private fields so only `{ id, email, emailVerifiedAt }` is ever returned.
+- **`server/src/utils/jwt.ts`** — Signs and verifies 7-day `HS256` session JWTs containing `{ sub, tokenVersion }`. Also defines the shared session cookie name and options (`httpOnly: true`, `sameSite: "lax"`, `secure: true` in production).
+- **`server/src/middleware/originCheck.ts`** — Protects state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) by requiring the `Origin` header to match `new URL(APP_URL).origin`. Missing or mismatched origins return `403`.
+- **`server/src/middleware/auth.ts`** — Provides `requireAuth` middleware. Reads the session cookie, verifies the JWT signature and expiry, loads the user from MongoDB, and checks that `payload.tokenVersion === user.tokenVersion`. Attaches `req.user` (without `passwordHash`) or returns `401`.
+- **`server/src/middleware/rateLimit.ts`** — Exports factory functions that create fresh `express-rate-limit` instances per app: one for sign-ups (10 per 15 min) and one for failed logins (10 failed attempts per 15 min, ignoring successful logins). Both reply with `429` in the standard error format.
+- **`server/src/routes/auth.ts`** — Implements `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, and `GET /api/auth/me`:
+  - Validates sign-up passwords to be 8+ characters and at most 72 UTF-8 bytes, hashes them with `bcrypt`, and maps MongoDB duplicate-key errors (`11000`) to `409`.
+  - Returns the same `401` message for both wrong email and wrong password.
+  - On logout, increments `tokenVersion` (when the cookie contains a valid token matching the current version) so copied cookies stop working across all devices, clears the cookie, and always returns `200`.
+
+### Updated source and config files
+
+- **`server/.env.example`** — Added `APP_URL=` and `JWT_SECRET=` (names only).
+- **`server/src/config/env.ts`** — Added Zod validation for `APP_URL` (must be a valid URL) and `JWT_SECRET` (must be at least 32 characters) without printing secret values on failure.
+- **`server/src/app.ts`** — Accepts `AppConfig` (`NODE_ENV`, `APP_URL`, `JWT_SECRET`), computes `allowedOrigin = new URL(config.APP_URL).origin` for both `cors` and `originCheck`, creates fresh rate limiters inside `createApp`, adds `cookie-parser`, and mounts `/api/auth`.
+- **`server/src/server.ts`** — Calls `await User.init()` at startup so the unique email index exists before accepting requests, and passes validated config into `createApp`.
+
+### Tests
+
+- **`server/tests/helpers/testDb.ts`** — Shared `assertSafeTestDatabase()` helper so every test file refuses to run if `MONGODB_URI_TEST` is missing or points to the same database as `MONGODB_URI`.
+- **`server/tests/health.test.ts`** — Updated to reuse `assertSafeTestDatabase()` and pass test config into `createApp`.
+- **`server/tests/auth.test.ts`** — Uses random emails and cleans up only the users it creates. Tests sign-up, cookie flags (`HttpOnly`, `SameSite=Lax`, `Secure` in production), password validation (including multibyte >72 bytes), duplicate and concurrent sign-ups, identical login errors, `/api/auth/me` with missing/tampered/wrong-secret cookies, server-side logout revocation (copied cookie gets `401`), logout with missing/invalid cookies, Origin checks, rate limiting, and `loadEnv` checks.
+

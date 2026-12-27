@@ -16,6 +16,11 @@ const envSchema = z
       .trim()
       .min(1, "MONGODB_URI_TEST cannot be empty")
       .optional(),
+    APP_URL: z.string().trim().url("APP_URL must be a valid URL"),
+    JWT_SECRET: z
+      .string()
+      .trim()
+      .min(32, "JWT_SECRET must be at least 32 characters"),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "test") {

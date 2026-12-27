@@ -28,7 +28,7 @@ Errors always look like: { "error": { "code": "...", "message": "..." } }
 Never log secrets or message contents. No stack traces in production.
 Tests use a separate test database.
 Data
-User: email (unique, lowercase), passwordHash, emailVerifiedAt
+User: email (unique, lowercase), passwordHash, emailVerifiedAt, tokenVersion (default 0)
 Form: ownerId, name, publicId (random, unique), websiteUrl, notifyEmail, notifyVerifiedAt, redirectUrl, turnstileSecret, aiEnabled (false), active
 Submission: formId, data, status (inbox or spam), spamReason, read, notifyStatus, ai (category, urgency, summary, spamScore), createdAt
 Security rules
@@ -59,10 +59,10 @@ Server skeleton, database connection, health route
 Sign-up, login, logout
 Form create, list, edit, delete
 Public submission route, spam checks, inbox API
-Email verification, password reset, alerts
+Email verification, password reset (increases tokenVersion), alerts
 Turnstile, redirects, CSV export
 Client: (a) login, (b) forms and setup, (c) inbox and settings
-Hardening and deployment
+Hardening and deployment (sets "trust proxy" correctly for rate limiting)
 AI smart sorting
 
 Later, only when asked: client reports, reply drafts. Not in scope: billing, file uploads, teams, Slack or Discord alerts.
