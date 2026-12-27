@@ -24,13 +24,13 @@ docs/design
 Code rules
 TypeScript strict mode. No any.
 Simple, readable code. Validate every input with Zod.
-Errors always look like: { "error": { "code": "...", "message": "..." } }
+Errors always look like: { "error": { "code": "...", "message": "..." } } (Exception: browser HTML form posts to `POST /f/:publicId` that fail return a simple HTML error page instead of raw JSON.)
 Never log secrets or message contents. No stack traces in production.
 Tests use a separate test database.
 Data
 User: email (unique, lowercase), passwordHash, emailVerifiedAt, tokenVersion (default 0)
 Form: ownerId, name, publicId (random, unique), websiteUrl, notifyEmail, notifyVerifiedAt, redirectUrl, turnstileSecret, aiEnabled (false), active
-Submission: formId, data, status (inbox or spam), spamReason, read, notifyStatus, ai (category, urgency, summary, spamScore), createdAt
+Submission: ownerId, formId, data (ordered {name, value} pairs), status (inbox or spam), spamReason, read, notifyStatus, ai (category, urgency, summary, spamScore), createdAt
 Security rules
 The server decides all permissions. Every dashboard query filters by the owner. Another user's item returns 404.
 Login uses an httpOnly, Secure, SameSite=Lax cookie. Dashboard requests that change data must pass an Origin check.

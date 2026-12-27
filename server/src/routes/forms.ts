@@ -3,8 +3,55 @@ import { Router } from "express";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { createRequireAuth } from "../middleware/auth";
-import { Form, toPublicForm } from "../models/Form";
+import { Form, toPublicForm, type PublicForm } from "../models/Form";
+import {
+  Submission,
+  toPublicSubmission,
+  type SubmissionStatus,
+} from "../models/Submission";
 import { AppError } from "../utils/errors";
+
+const SUBMISSIONS_PAGE_SIZE = 20;
+const MAX_SEARCH_LENGTH = 100;
+
+interface FormSummary extends PublicForm {
+  unreadCount: number;
+  totalCount: number;
+  lastReceivedAt: string | null;
+}
+
+interface FormStatsAggregate {
+  _id: Types.ObjectId;
+  totalCount: number;
+  unreadCount: number;
+  lastReceivedAt: Date;
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseStatusQuery(raw: unknown): SubmissionStatus {
+  return raw === "spam" ? "spam" : "inbox";
+}
+
+function parsePageQuery(raw: unknown): number {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) {
+    return 1;
+  }
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return 1;
+  }
+  return parsed;
+}
+
+function parseSearchQuery(raw: unknown): string {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  return raw.trim().slice(0, MAX_SEARCH_LENGTH);
+}
 
 const MAX_NAME_LENGTH = 80;
 const MAX_URL_LENGTH = 2048;
@@ -110,7 +157,40 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
       const forms = await Form.find({ ownerId })
         .sort({ createdAt: -1, _id: -1 })
         .exec();
-      res.status(200).json({ forms: forms.map(toPublicForm) });
+
+      const stats = await Submission.aggregate<FormStatsAggregate>([
+        { $match: { ownerId, status: "inbox" } },
+        {
+          $group: {
+            _id: "$formId",
+            totalCount: { $sum: 1 },
+            unreadCount: {
+              $sum: { $cond: [{ $eq: ["$read", false] }, 1, 0] },
+            },
+            lastReceivedAt: { $max: "$createdAt" },
+          },
+        },
+      ]).exec();
+
+      const statsByFormId = new Map<string, FormStatsAggregate>();
+      for (const entry of stats) {
+        statsByFormId.set(entry._id.toString(), entry);
+      }
+
+      const result: FormSummary[] = forms.map((form) => {
+        const publicForm = toPublicForm(form);
+        const formStats = statsByFormId.get(publicForm.id);
+        return {
+          ...publicForm,
+          unreadCount: formStats?.unreadCount ?? 0,
+          totalCount: formStats?.totalCount ?? 0,
+          lastReceivedAt: formStats?.lastReceivedAt
+            ? formStats.lastReceivedAt.toISOString()
+            : null,
+        };
+      });
+
+      res.status(200).json({ forms: result });
     } catch (err) {
       next(err);
     }
@@ -229,6 +309,78 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
     }
   });
 
+  router.get("/:id/submissions", async (req, res, next) => {
+    try {
+      const formId = getParamId(req.params.id);
+      if (!formId) {
+        next(formNotFound());
+        return;
+      }
+
+      const ownerId = new Types.ObjectId(req.user!.id);
+      const formObjectId = new Types.ObjectId(formId);
+      const form = await Form.findOne({ _id: formObjectId, ownerId })
+        .select("_id")
+        .exec();
+      if (!form) {
+        next(formNotFound());
+        return;
+      }
+
+      const status = parseStatusQuery(req.query.status);
+      const page = parsePageQuery(req.query.page);
+      const search = parseSearchQuery(req.query.search);
+
+      const filter: Record<string, unknown> = {
+        ownerId,
+        formId: formObjectId,
+        status,
+      };
+      if (search.length > 0) {
+        filter["data.value"] = {
+          $regex: escapeRegex(search),
+          $options: "i",
+        };
+      }
+
+      const skip = (page - 1) * SUBMISSIONS_PAGE_SIZE;
+      const [submissions, total, inboxCount, spamCount] = await Promise.all([
+        Submission.find(filter)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(SUBMISSIONS_PAGE_SIZE)
+          .exec(),
+        Submission.countDocuments(filter).exec(),
+        Submission.countDocuments({
+          ownerId,
+          formId: formObjectId,
+          status: "inbox",
+        }).exec(),
+        Submission.countDocuments({
+          ownerId,
+          formId: formObjectId,
+          status: "spam",
+        }).exec(),
+      ]);
+
+      const totalPages = Math.ceil(total / SUBMISSIONS_PAGE_SIZE);
+
+      res.status(200).json({
+        submissions: submissions.map(toPublicSubmission),
+        page,
+        totalPages,
+        pageSize: SUBMISSIONS_PAGE_SIZE,
+        total,
+        counts: {
+          inbox: inboxCount,
+          spam: spamCount,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.delete("/:id", async (req, res, next) => {
     try {
       const formId = getParamId(req.params.id);
@@ -243,6 +395,8 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
         next(formNotFound());
         return;
       }
+
+      await Submission.deleteMany({ formId: deleted._id, ownerId }).exec();
 
       res.status(200).json({ ok: true });
     } catch (err) {

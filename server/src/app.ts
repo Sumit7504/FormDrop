@@ -5,12 +5,19 @@ import helmet from "helmet";
 import { createAuthRouter } from "./routes/auth";
 import { createFormsRouter } from "./routes/forms";
 import { healthRouter } from "./routes/health";
+import {
+  createPublicSubmitRouter,
+  sendSubmitError,
+} from "./routes/publicSubmit";
+import { createSubmissionsRouter } from "./routes/submissions";
 import { errorHandler } from "./middleware/errorHandler";
 import { notFoundHandler } from "./middleware/notFound";
 import { createOriginCheck } from "./middleware/originCheck";
 import {
   createLoginRateLimiter,
   createSignupRateLimiter,
+  createSubmitFormRateLimiter,
+  createSubmitIpRateLimiter,
 } from "./middleware/rateLimit";
 
 export interface AppConfig {
@@ -26,6 +33,18 @@ export function createApp(config: AppConfig): express.Express {
 
   app.use(helmet());
   app.use(cookieParser());
+
+  // Public submission route runs BEFORE dashboard body parsers and /api CORS.
+  const submitIpRateLimiter = createSubmitIpRateLimiter(sendSubmitError);
+  const submitFormRateLimiter = createSubmitFormRateLimiter(sendSubmitError);
+  app.use(
+    "/f",
+    createPublicSubmitRouter({
+      submitIpRateLimiter,
+      submitFormRateLimiter,
+    })
+  );
+
   app.use(express.json({ limit: "100kb" }));
 
   const apiCors = cors({
@@ -52,6 +71,11 @@ export function createApp(config: AppConfig): express.Express {
     "/api/forms",
     originCheck,
     createFormsRouter({ jwtSecret: config.JWT_SECRET })
+  );
+  app.use(
+    "/api/submissions",
+    originCheck,
+    createSubmissionsRouter({ jwtSecret: config.JWT_SECRET })
   );
 
   app.use(notFoundHandler);

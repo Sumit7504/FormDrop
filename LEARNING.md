@@ -85,4 +85,32 @@ Plain-language guide to every file created in each phase.
 
 - **`server/tests/forms.test.ts`** — Uses random emails and deletes only the users and forms it creates. Covers create, list ordering (newest first), view (confirming `turnstileSecret` is never returned even when stored in MongoDB), edit (including keeping `active: false` when renaming and rejecting `PATCH {}`), clearing optional URLs with `null`, keeping `publicId` unchanged, delete, bad input (name bounds, non-http URLs, >2048 char URLs, URLs with credentials), forged/extra fields, missing login (`401`), another user's form (`404`), invalid ID (`404`), and missing/wrong `Origin` (`403`).
 
+## Phase 4: Public submission route, spam checks, and inbox API
+
+### New source files
+
+- **`server/src/models/Submission.ts`** — Defines the MongoDB `Submission` model storing `ownerId` (indexed), `formId` (indexed), `data` as ordered `{ name, value }` pairs (`value` is text or a list of text), `status` (`inbox` or `spam`), `spamReason`, `read`, `notifyStatus`, optional `ai` metadata (for Phase 9), and timestamps. Adds compound indexes for inbox listing and forms-list summary aggregation. Exports `toPublicSubmission`.
+- **`server/src/routes/publicSubmit.ts`** — Implements `POST /f/:publicId` (and `OPTIONS` preflight):
+  - Open CORS (`*`, no credentials) handled before rate limits so JSON preflights work and do not count toward limits.
+  - Uses its own `100kb` JSON and URL-encoded (`extended: false`) parsers; rejects any other `Content-Type` with `415`.
+  - Runs the per-IP-per-form limiter (5/min, IPv6-safe via `ipKeyGenerator`) before the per-form limiter (30/min) so blocked IPs don't drain the form's quota.
+  - Rejects unknown or inactive forms (`404`), >50 fields (`400`), nested/non-text values (`400`), and empty submissions (`400` unless `_gotcha` is filled).
+  - Skips `_` control fields; `_gotcha` filled saves as spam (`honeypot`) and replies as success.
+  - Compares `Origin` hostname against `websiteUrl` hostname (ignoring `www.`); treats `"null"` or unreadable `Origin` as no `Origin`.
+  - Saves the submission first, then replies with `{ "ok": true }` for JSON or a simple static HTML thank-you page for browser form posts. Browser form errors (`400`, `404`, `413`, `429`, `415`) also return a simple HTML error page.
+- **`server/src/routes/submissions.ts`** — Implements login-protected, owner-filtered `GET /api/submissions/:id`, `PATCH /api/submissions/:id` (strictly `read` and/or `status` only; moving back to `inbox` clears `spamReason`), and `DELETE /api/submissions/:id`.
+
+### Updated files
+
+- **`server/src/middleware/rateLimit.ts`** — Added `createSubmitIpRateLimiter` (5/min per IPv6-safe IP + `publicId`) and `createSubmitFormRateLimiter` (30/min per `publicId`).
+- **`server/src/routes/forms.ts`** — Added `unreadCount`, `totalCount`, and `lastReceivedAt` (spam excluded) to `GET /api/forms`, cascade deletion of submissions on `DELETE /api/forms/:id`, and `GET /api/forms/:id/submissions?status=&search=&page=` (20/page, newest first, case-insensitive escaped search on field values only capped at 100 chars, bad query values fall back to defaults, returns `page`, `totalPages`, `pageSize`, `total`, and `{ inbox, spam }` counts).
+- **`server/src/app.ts`** — Mounts `/f` before dashboard `express.json()` and `/api` CORS with fresh submit limiters inside `createApp`; mounts `/api/submissions` behind `originCheck`.
+- **`server/src/server.ts`** — Calls `await Submission.init()` at startup.
+- **`AGENTS.md`** — Updates `Submission` model (`ownerId`, ordered `{name, value}` pairs) and notes the HTML error page exception for browser form posts.
+
+### Tests
+
+- **`server/tests/submissions.test.ts`** — Covers public JSON and URL-encoded submissions, ordered `{ name, value }` pairs, skipping `_` fields, CORS preflight not counting toward limits, `415`/`413`/`400`/`404` responses (including HTML error pages for browser form posts), `_gotcha` honeypot, `Origin` mismatch (including `www.` match and `"null"` treated as no Origin), per-IP limiter running before per-form limiter (including IPv6), inbox pagination/search/counts/defaults, `GET`/`PATCH`/`DELETE /api/submissions/:id`, forms list stats excluding spam, form deletion cascading to submissions, auth (`401`), ownership/invalid ID (`404`), and wrong/missing `Origin` (`403`).
+
+
 

@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { connectDatabase, disconnectDatabase } from "./config/db";
 import { loadEnv } from "./config/env";
 import { Form } from "./models/Form";
+import { Submission } from "./models/Submission";
 import { User } from "./models/User";
 
 async function startServer(): Promise<void> {
@@ -17,6 +18,7 @@ async function startServer(): Promise<void> {
     await connectDatabase(uri);
     await User.init();
     await Form.init();
+    await Submission.init();
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to connect to MongoDB.";
