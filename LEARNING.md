@@ -62,3 +62,27 @@ Plain-language guide to every file created in each phase.
 - **`server/tests/health.test.ts`** — Updated to reuse `assertSafeTestDatabase()` and pass test config into `createApp`.
 - **`server/tests/auth.test.ts`** — Uses random emails and cleans up only the users it creates. Tests sign-up, cookie flags (`HttpOnly`, `SameSite=Lax`, `Secure` in production), password validation (including multibyte >72 bytes), duplicate and concurrent sign-ups, identical login errors, `/api/auth/me` with missing/tampered/wrong-secret cookies, server-side logout revocation (copied cookie gets `401`), logout with missing/invalid cookies, Origin checks, rate limiting, and `loadEnv` checks.
 
+## Phase 3: Forms CRUD
+
+### New source files
+
+- **`server/src/models/Form.ts`** — Defines the MongoDB `Form` model with `ownerId` (indexed reference to `User`), `name`, `publicId` (random, unique, immutable), `websiteUrl`, `notifyEmail`, `notifyVerifiedAt`, `redirectUrl`, `turnstileSecret` (hidden by default with `select: false`), `aiEnabled` (default `false`), `active` (default `true`), and timestamps. Exports `toPublicForm`, which never returns `turnstileSecret`.
+- **`server/src/routes/forms.ts`** — Implements login-protected routes under `/api/forms`:
+  - `GET /api/forms` — Lists only the logged-in user's forms, newest first.
+  - `POST /api/forms` — Strictly accepts only `name`, `websiteUrl`, `redirectUrl`, and `active` (rejecting extra fields with `400`). The server assigns `ownerId`, a random URL-safe `publicId`, and `notifyEmail` (the user's email, not yet verified).
+  - `GET /api/forms/:id` — Returns one owned form, or `404` for an invalid ID or another user's form.
+  - `PATCH /api/forms/:id` — Strictly updates only the fields provided (with no defaults so omitted fields stay unchanged), using `returnDocument: "after"` and `runValidators: true`. Rejects empty `{}` with `400`.
+  - `DELETE /api/forms/:id` — Deletes one owned form, or returns `404` for an invalid ID or another user's form.
+  - URLs must be `http` or `https`, at most 2048 characters, and cannot contain a username or password.
+
+### Updated files
+
+- **`server/src/app.ts`** — Mounts `/api/forms` behind `originCheck` and `createFormsRouter`.
+- **`server/src/server.ts`** — Calls `await Form.init()` at startup so the unique `publicId` index exists before handling requests.
+- **`AGENTS.md`** — Notes that Phase 4 must delete a form's submissions when deleting the form and add unread count, total count, and last received time to the forms list.
+
+### Tests
+
+- **`server/tests/forms.test.ts`** — Uses random emails and deletes only the users and forms it creates. Covers create, list ordering (newest first), view (confirming `turnstileSecret` is never returned even when stored in MongoDB), edit (including keeping `active: false` when renaming and rejecting `PATCH {}`), clearing optional URLs with `null`, keeping `publicId` unchanged, delete, bad input (name bounds, non-http URLs, >2048 char URLs, URLs with credentials), forged/extra fields, missing login (`401`), another user's form (`404`), invalid ID (`404`), and missing/wrong `Origin` (`403`).
+
+

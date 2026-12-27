@@ -58,7 +58,7 @@ Phases
 Server skeleton, database connection, health route
 Sign-up, login, logout
 Form create, list, edit, delete
-Public submission route, spam checks, inbox API
+Public submission route, spam checks, inbox API (deleting a form must also delete its submissions; forms list includes unread count, total count and last received time as shown in the approved design)
 Email verification, password reset (increases tokenVersion), alerts
 Turnstile, redirects, CSV export
 Client: (a) login, (b) forms and setup, (c) inbox and settings

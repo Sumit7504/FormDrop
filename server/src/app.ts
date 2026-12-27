@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { createAuthRouter } from "./routes/auth";
+import { createFormsRouter } from "./routes/forms";
 import { healthRouter } from "./routes/health";
 import { errorHandler } from "./middleware/errorHandler";
 import { notFoundHandler } from "./middleware/notFound";
@@ -46,6 +47,11 @@ export function createApp(config: AppConfig): express.Express {
       signupRateLimiter,
       loginRateLimiter,
     })
+  );
+  app.use(
+    "/api/forms",
+    originCheck,
+    createFormsRouter({ jwtSecret: config.JWT_SECRET })
   );
 
   app.use(notFoundHandler);
