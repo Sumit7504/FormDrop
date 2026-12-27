@@ -20,7 +20,7 @@ const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .email("Enter a valid email address");
+  .pipe(z.email("Enter a valid email address"));
 
 const signupSchema = z.object({
   email: emailSchema,

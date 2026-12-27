@@ -16,7 +16,7 @@ const envSchema = z
       .trim()
       .min(1, "MONGODB_URI_TEST cannot be empty")
       .optional(),
-    APP_URL: z.string().trim().url("APP_URL must be a valid URL"),
+    APP_URL: z.string().trim().pipe(z.url("APP_URL must be a valid URL")),
     JWT_SECRET: z
       .string()
       .trim()
@@ -26,14 +26,14 @@ const envSchema = z
     if (data.NODE_ENV === "test") {
       if (!data.MONGODB_URI_TEST) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["MONGODB_URI_TEST"],
           message: "MONGODB_URI_TEST is required when NODE_ENV is test",
         });
       }
     } else if (!data.MONGODB_URI) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["MONGODB_URI"],
         message: "MONGODB_URI is required when NODE_ENV is not test",
       });
