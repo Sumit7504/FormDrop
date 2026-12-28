@@ -1,0 +1,23 @@
+:root {
+  --color-bg: #F6F7F9;
+  --color-panel: #FFFFFF;
+  --color-text: #18212F;
+  --color-muted: #556070;
+  --color-line: #E1E5EC;
+  --color-control-border: #C7CEDA;
+  --color-accent: #2447B3;
+  --color-accent-hover: #1D3A94;
+  --color-selected: #EDF1FC;
+  --color-success: #17663A;
+  --color-success-bg: #EEF7F1;
+  --color-warning: #8A5A00;
+  --color-warning-bg: #FDF6E7;
+  --color-danger: #A12622;
+  --color-danger-bg: #FBEFEF;
+
+  --radius-control: 8px;
+  --radius-panel: 10px;
+  --control-height: 44px;
+  --content-max-width: 1120px;
+  --font-sans: "Public Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}

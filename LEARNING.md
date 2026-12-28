@@ -157,6 +157,35 @@ Plain-language guide to every file created in each phase.
 
 - **`server/tests/phase6.test.ts`** — Never calls real Cloudflare (uses a fake verifier and stubbed `fetch`). Covers encrypted `turnstileSecret` storage and `hasTurnstileSecret`, tampered ciphertext, decryption failure keeping message in inbox, missing/failed/passed/unreachable Turnstile tokens, Cloudflare `missing-input-secret`/`invalid-input-secret`/`internal-error` keeping message in inbox, stripping `cf-turnstile-response`, `303` redirects (for both inbox and spam) while ignoring request redirect fields, CSV export auth/ownership/BOM/non-English text/quoting/formula escaping (headers and values)/100-column `other` overflow/10,000-row cap, and `loadEnv` validation for `ENCRYPTION_KEY`.
 
+## Phase 7a: Client login pages and layout shell
+
+### Configuration & styles
+
+- **`client/package.json`** — Defines `dev`, `build` (`tsc --noEmit && vite build`), and `preview` scripts using React, TypeScript, Vite, React Router, and TanStack Query.
+- **`client/tsconfig.json`** — Strict TypeScript settings for React (`strict: true`, no `any`).
+- **`client/vite.config.ts`** — Runs the dev server on port `5173` and proxies `/api` to `http://localhost:4000` while preserving the `Origin` header (`changeOrigin: false`).
+- **`client/index.html`** — HTML entry point loading the Public Sans font.
+- **`client/src/styles/tokens.css`** — CSS color, radius, height, and font variables matching `AGENTS.md`.
+- **`client/src/styles/global.css`** — Light-only styles for the top bar, auth cards, forms, buttons (`>= 44px`), alerts, focus-visible rings, and responsive phone layout.
+
+### API & helpers
+
+- **`client/src/utils/safeRedirect.ts`** — Ensures post-login return paths stay strictly inside this app (rejects external URLs, `//...`, backslashes, and auth routes).
+- **`client/src/api/client.ts`** — Typed `apiFetch` using `credentials: "include"` (no `localStorage`). Parses server `{ error: { code, message } }` bodies into `ApiError` and triggers the global unauthorized redirect on `401` for protected requests.
+- **`client/src/api/auth.ts`** — TanStack Query hooks for `/api/auth/*` and `/api/forms/verify-notify-email`. Treats a `401` from `/api/auth/me` as logged out (`null`), and clears all cached data on logout and after password reset.
+
+### Components & pages
+
+- **`client/src/components/AuthLayout.tsx`** — Centered card shell with `Formdrop` wordmark used by all auth and email-link pages.
+- **`client/src/components/AppShell.tsx`** — Top navigation bar (`Formdrop`, `Forms` — no Account page, email, `Log out`) and the warning notice banner with a **Resend verification email** button when `emailVerifiedAt` is `null`.
+- **`client/src/components/RouteGuards.tsx`** — `RequireAuth` (loading, error with Retry, or redirect to `/login` saving the return path) and `RedirectIfAuthed` (skips auth pages when already logged in).
+- **`client/src/pages/LoginPage.tsx`**, **`SignupPage.tsx`**, **`ForgotPasswordPage.tsx`**, **`ResetPasswordPage.tsx`** — Accessible, labeled forms showing server errors and disabling buttons while sending.
+- **`client/src/pages/VerifyEmailPage.tsx`** & **`VerifyNotifyEmailPage.tsx`** — Read `?token=` and only send the verification request when the user clicks the button.
+- **`client/src/pages/FormsPlaceholderPage.tsx`** — Empty `Your forms` page shown inside `AppShell` until Phase 7b.
+- **`client/src/pages/NotFoundPage.tsx`** — Simple "Page not found" card for unknown routes.
+- **`client/src/App.tsx`** & **`client/src/main.tsx`** — Configures React Router routes, unauthorized redirect handling, and `QueryClient` (no retries on `4xx` responses).
+
+
 
 
 
