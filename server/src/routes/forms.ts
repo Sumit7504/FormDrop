@@ -21,6 +21,11 @@ import {
 } from "../models/Submission";
 import type { EmailService } from "../services/email";
 import { runInBackground } from "../utils/background";
+import { encryptSecret } from "../utils/crypto";
+import {
+  MAX_CSV_EXPORT_ROWS,
+  buildSubmissionsCsv,
+} from "../utils/csv";
 import { AppError } from "../utils/errors";
 
 const SUBMISSIONS_PAGE_SIZE = 20;
@@ -112,12 +117,22 @@ const createFormSchema = z
   })
   .strict();
 
+const turnstileSecretSchema = z.union([
+  z
+    .string()
+    .trim()
+    .min(1, "Turnstile secret cannot be empty")
+    .max(200, "Turnstile secret is too long"),
+  z.null(),
+]);
+
 const updateFormSchema = z
   .object({
     name: formNameSchema.optional(),
     websiteUrl: optionalUrlSchema,
     redirectUrl: optionalUrlSchema,
     active: z.boolean().optional(),
+    turnstileSecret: turnstileSecretSchema.optional(),
   })
   .strict()
   .refine(
@@ -125,7 +140,8 @@ const updateFormSchema = z
       data.name !== undefined ||
       data.websiteUrl !== undefined ||
       data.redirectUrl !== undefined ||
-      data.active !== undefined,
+      data.active !== undefined ||
+      data.turnstileSecret !== undefined,
     "At least one field must be provided"
   );
 
@@ -200,6 +216,7 @@ function scheduleNotifyEmailVerification(
 
 export interface FormsRouterOptions {
   jwtSecret: string;
+  encryptionKey?: string;
   emailService?: EmailService;
   notifyEmailIpRateLimiter: RequestHandler;
   notifyEmailUserRateLimiter: RequestHandler;
@@ -261,6 +278,7 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
     try {
       const ownerId = new Types.ObjectId(req.user!.id);
       const forms = await Form.find({ ownerId })
+        .select("+turnstileSecret")
         .sort({ createdAt: -1, _id: -1 })
         .exec();
 
@@ -353,7 +371,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
       }
 
       const ownerId = new Types.ObjectId(req.user!.id);
-      const form = await Form.findOne({ _id: formId, ownerId }).exec();
+      const form = await Form.findOne({ _id: formId, ownerId })
+        .select("+turnstileSecret")
+        .exec();
       if (!form) {
         next(formNotFound());
         return;
@@ -385,6 +405,7 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
         websiteUrl?: string | null;
         redirectUrl?: string | null;
         active?: boolean;
+        turnstileSecret?: string | null;
       } = {};
 
       if (parsed.data.name !== undefined) {
@@ -399,13 +420,35 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
       if (parsed.data.active !== undefined) {
         updates.active = parsed.data.active;
       }
+      if (parsed.data.turnstileSecret !== undefined) {
+        if (parsed.data.turnstileSecret === null) {
+          updates.turnstileSecret = null;
+        } else {
+          if (!options.encryptionKey) {
+            next(
+              new AppError(
+                500,
+                "ENCRYPTION_NOT_CONFIGURED",
+                "Encryption key is not configured"
+              )
+            );
+            return;
+          }
+          updates.turnstileSecret = encryptSecret(
+            parsed.data.turnstileSecret,
+            options.encryptionKey
+          );
+        }
+      }
 
       const ownerId = new Types.ObjectId(req.user!.id);
       const form = await Form.findOneAndUpdate(
         { _id: formId, ownerId },
         { $set: updates },
         { returnDocument: "after", runValidators: true }
-      ).exec();
+      )
+        .select("+turnstileSecret")
+        .exec();
 
       if (!form) {
         next(formNotFound());
@@ -413,6 +456,51 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
       }
 
       res.status(200).json({ form: toPublicForm(form) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get("/:id/submissions/export", async (req, res, next) => {
+    try {
+      const formId = getParamId(req.params.id);
+      if (!formId) {
+        next(formNotFound());
+        return;
+      }
+
+      const ownerId = new Types.ObjectId(req.user!.id);
+      const formObjectId = new Types.ObjectId(formId);
+      const form = await Form.findOne({ _id: formObjectId, ownerId })
+        .select("_id publicId")
+        .exec();
+      if (!form) {
+        next(formNotFound());
+        return;
+      }
+
+      const status = parseStatusQuery(req.query.status);
+      const rows = await Submission.find({
+        ownerId,
+        formId: formObjectId,
+        status,
+      })
+        .select("createdAt status spamReason read data")
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(MAX_CSV_EXPORT_ROWS)
+        .lean()
+        .exec();
+
+      const csv = buildSubmissionsCsv(rows);
+      const safeId = form.publicId.replace(/[^a-zA-Z0-9_-]/g, "");
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="submissions-${safeId}-${status}.csv"`
+      );
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(200).send(csv);
     } catch (err) {
       next(err);
     }
@@ -522,7 +610,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
         }
 
         const ownerId = new Types.ObjectId(user.id);
-        const existing = await Form.findOne({ _id: formId, ownerId }).exec();
+        const existing = await Form.findOne({ _id: formId, ownerId })
+          .select("+turnstileSecret")
+          .exec();
         if (!existing) {
           next(formNotFound());
           return;
@@ -540,7 +630,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
               },
             },
             { returnDocument: "after", runValidators: true }
-          ).exec();
+          )
+            .select("+turnstileSecret")
+            .exec();
           if (!updated) {
             next(formNotFound());
             return;
@@ -563,7 +655,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
             },
           },
           { returnDocument: "after", runValidators: true }
-        ).exec();
+        )
+          .select("+turnstileSecret")
+          .exec();
         if (!updated) {
           next(formNotFound());
           return;
@@ -608,7 +702,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
         }
 
         const ownerId = new Types.ObjectId(user.id);
-        const form = await Form.findOne({ _id: formId, ownerId }).exec();
+        const form = await Form.findOne({ _id: formId, ownerId })
+        .select("+turnstileSecret")
+        .exec();
         if (!form) {
           next(formNotFound());
           return;

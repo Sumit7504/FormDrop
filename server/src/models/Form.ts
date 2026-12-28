@@ -25,6 +25,7 @@ export interface PublicForm {
   notifyEmail: string;
   notifyVerifiedAt: string | null;
   redirectUrl: string | null;
+  hasTurnstileSecret: boolean;
   aiEnabled: boolean;
   active: boolean;
   createdAt: string;
@@ -99,6 +100,7 @@ export function toPublicForm(
     | "notifyEmail"
     | "notifyVerifiedAt"
     | "redirectUrl"
+    | "turnstileSecret"
     | "aiEnabled"
     | "active"
     | "createdAt"
@@ -115,6 +117,7 @@ export function toPublicForm(
       ? form.notifyVerifiedAt.toISOString()
       : null,
     redirectUrl: form.redirectUrl,
+    hasTurnstileSecret: Boolean(form.turnstileSecret),
     aiEnabled: form.aiEnabled,
     active: form.active,
     createdAt: form.createdAt.toISOString(),

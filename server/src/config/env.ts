@@ -4,6 +4,8 @@ import { z } from "zod";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
+const ENCRYPTION_KEY_REGEX = /^[0-9a-fA-F]{64}$/;
+
 const envSchema = z
   .object({
     NODE_ENV: z
@@ -30,6 +32,11 @@ const envSchema = z
       .string()
       .trim()
       .min(1, "EMAIL_FROM cannot be empty")
+      .optional(),
+    ENCRYPTION_KEY: z
+      .string()
+      .trim()
+      .regex(ENCRYPTION_KEY_REGEX, "ENCRYPTION_KEY must be a 64-character hex string")
       .optional(),
   })
   .superRefine((data, ctx) => {
@@ -61,6 +68,13 @@ const envSchema = z
           code: "custom",
           path: ["EMAIL_FROM"],
           message: "EMAIL_FROM is required when NODE_ENV is not test",
+        });
+      }
+      if (!data.ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ENCRYPTION_KEY"],
+          message: "ENCRYPTION_KEY is required when NODE_ENV is not test",
         });
       }
     }

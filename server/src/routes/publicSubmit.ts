@@ -14,7 +14,9 @@ import {
 import { Form } from "../models/Form";
 import { Submission, type SubmissionField } from "../models/Submission";
 import type { EmailService } from "../services/email";
+import type { TurnstileVerifier } from "../services/turnstile";
 import { runInBackground } from "../utils/background";
+import { decryptSecret } from "../utils/crypto";
 
 const MAX_FIELDS = 50;
 const MAX_BODY_LIMIT = "100kb";
@@ -93,8 +95,28 @@ export function sendSubmitError(
   });
 }
 
-function sendSubmitSuccess(req: Request, res: Response): void {
+function isSafeRedirectUrl(raw: string | null): raw is string {
+  if (!raw) {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function sendSubmitSuccess(
+  req: Request,
+  res: Response,
+  redirectUrl: string | null
+): void {
   if (wantsHtmlResponse(req)) {
+    if (isSafeRedirectUrl(redirectUrl)) {
+      res.redirect(303, redirectUrl);
+      return;
+    }
     res
       .status(200)
       .type("html")
@@ -158,6 +180,8 @@ export interface PublicSubmitRouterOptions {
   submitIpRateLimiter: RequestHandler;
   submitFormRateLimiter: RequestHandler;
   emailService?: EmailService;
+  encryptionKey?: string;
+  turnstileVerifier?: TurnstileVerifier;
 }
 
 export function createPublicSubmitRouter(
@@ -202,7 +226,9 @@ export function createPublicSubmitRouter(
       try {
         const publicId =
           typeof req.params.publicId === "string" ? req.params.publicId : "";
-        const form = await Form.findOne({ publicId, active: true }).exec();
+        const form = await Form.findOne({ publicId, active: true })
+          .select("+turnstileSecret")
+          .exec();
         if (!form) {
           sendSubmitError(req, res, 404, "FORM_NOT_FOUND", "Form not found.");
           return;
@@ -222,11 +248,19 @@ export function createPublicSubmitRouter(
         const fields: SubmissionField[] = [];
         let gotchaTriggered = false;
         let hasAnyNonEmptyValue = false;
+        let turnstileToken = "";
 
         for (const [key, rawValue] of Object.entries(req.body)) {
           if (key === "_gotcha") {
             if (isTextOrTextList(rawValue) && isNonEmptyValue(rawValue)) {
               gotchaTriggered = true;
+            }
+            continue;
+          }
+
+          if (key === "cf-turnstile-response") {
+            if (typeof rawValue === "string") {
+              turnstileToken = rawValue.trim();
             }
             continue;
           }
@@ -281,7 +315,36 @@ export function createPublicSubmitRouter(
         if (gotchaTriggered) {
           status = "spam";
           spamReason = "honeypot";
-        } else {
+        } else if (form.turnstileSecret) {
+          if (!turnstileToken) {
+            status = "spam";
+            spamReason = "turnstile_missing";
+          } else if (options.turnstileVerifier && options.encryptionKey) {
+            let decryptedSecret: string | null = null;
+            try {
+              decryptedSecret = decryptSecret(
+                form.turnstileSecret,
+                options.encryptionKey
+              );
+            } catch {
+              decryptedSecret = null;
+            }
+
+            if (decryptedSecret !== null) {
+              const result = await options.turnstileVerifier.verify({
+                secret: decryptedSecret,
+                token: turnstileToken,
+                remoteIp: req.ip,
+              });
+              if (result === "failed") {
+                status = "spam";
+                spamReason = "turnstile_failed";
+              }
+            }
+          }
+        }
+
+        if (status === "inbox") {
           const websiteHost = normalizeHostname(form.websiteUrl);
           const originHost = normalizeHostname(req.get("Origin"));
           if (websiteHost && originHost && websiteHost !== originHost) {
@@ -301,7 +364,7 @@ export function createPublicSubmitRouter(
           ai: null,
         });
 
-        sendSubmitSuccess(req, res);
+        sendSubmitSuccess(req, res, form.redirectUrl);
 
         if (
           options.emailService &&

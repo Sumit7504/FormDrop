@@ -7,6 +7,7 @@ import { Form } from "./models/Form";
 import { Submission } from "./models/Submission";
 import { User } from "./models/User";
 import { createResendEmailSender } from "./services/email";
+import { createCloudflareTurnstileVerifier } from "./services/turnstile";
 
 async function startServer(): Promise<void> {
   const env = loadEnv();
@@ -40,7 +41,9 @@ async function startServer(): Promise<void> {
     NODE_ENV: env.NODE_ENV,
     APP_URL: env.APP_URL,
     JWT_SECRET: env.JWT_SECRET,
+    encryptionKey: env.ENCRYPTION_KEY,
     emailSender,
+    turnstileVerifier: createCloudflareTurnstileVerifier(),
   });
   const server = app.listen(env.PORT, () => {
     console.log(`Server listening on port ${env.PORT} (${env.NODE_ENV})`);

@@ -136,6 +136,28 @@ Plain-language guide to every file created in each phase.
 
 - **`server/tests/email.test.ts`** — Uses a fake in-memory `EmailSender` and `waitForBackgroundTasks()` (zero fixed sleeps). Covers sign-up verification, hashed token storage, verify-email also verifying owned forms, single-use/concurrent/expired tokens, resend verification, 3/hour per-address cap, identical forgot-password replies, password reset bumping `tokenVersion`, notify-email changes (verified account required, stale link ignored, verify-notify-email works without login, user-scoped rate limit across different IPs), submission alerts (inbox only, never spam/unverified, failure safety, atomic 20/hour cap under concurrent submissions), and `loadEnv` checks.
 
+## Phase 6: Turnstile, redirects, and CSV export
+
+### New files
+
+- **`server/src/utils/crypto.ts`** — AES-256-GCM encryption and decryption using Node's built-in `node:crypto` with a 32-byte hex `ENCRYPTION_KEY`. Stores values as `v1:<iv>:<authTag>:<ciphertext>` and throws sanitized errors without printing keys or secrets.
+- **`server/src/services/turnstile.ts`** — Defines the `TurnstileVerifier` interface (`"passed" | "failed" | "unreachable"`) and `createCloudflareTurnstileVerifier()` using built-in `fetch` with a 5-second timeout. Treats network errors, timeouts, malformed responses, and Cloudflare secret/internal error codes (`missing-input-secret`, `invalid-input-secret`, `internal-error`) as `"unreachable"` so real messages stay in the inbox.
+- **`server/src/utils/csv.ts`** — Builds Excel-friendly UTF-8 CSV (leading BOM `\uFEFF`). Escapes quotes, commas, newlines, and prefixes cells starting with `=`, `+`, `-`, `@`, tab, or carriage return with `'` in **both headers and values**. Caps output at 10,000 rows and 100 field columns, placing any remaining fields into one `other` column.
+
+### Updated files
+
+- **`server/.env.example`** — Added `ENCRYPTION_KEY=` (name only).
+- **`server/src/config/env.ts`** — Validates `ENCRYPTION_KEY` as a 64-character hex string (required when `NODE_ENV !== "test"`, rejected if malformed in any env).
+- **`server/src/models/Form.ts`** — Added `hasTurnstileSecret: boolean` to `PublicForm` and `toPublicForm`; `turnstileSecret` itself is never returned.
+- **`server/src/routes/forms.ts`** — Selects `+turnstileSecret` internally to populate `hasTurnstileSecret`, allows `PATCH /api/forms/:id` to set (encrypted) or clear (`null`) `turnstileSecret`, and adds owner-only `GET /api/forms/:id/submissions/export?status=` returning downloadable CSV.
+- **`server/src/routes/publicSubmit.ts`** — Extracts and strips `cf-turnstile-response` (never stored), verifies Turnstile (keeping the message in inbox if Cloudflare is unreachable, returns secret/internal error, or decryption fails), and replies identically for inbox and spam—including `303` redirects to the form's saved `redirectUrl` (ignoring any redirect field in the request).
+- **`server/src/app.ts` & `server/src/server.ts`** — Wired `encryptionKey` and `turnstileVerifier` into the app and routers.
+
+### Tests
+
+- **`server/tests/phase6.test.ts`** — Never calls real Cloudflare (uses a fake verifier and stubbed `fetch`). Covers encrypted `turnstileSecret` storage and `hasTurnstileSecret`, tampered ciphertext, decryption failure keeping message in inbox, missing/failed/passed/unreachable Turnstile tokens, Cloudflare `missing-input-secret`/`invalid-input-secret`/`internal-error` keeping message in inbox, stripping `cf-turnstile-response`, `303` redirects (for both inbox and spam) while ignoring request redirect fields, CSV export auth/ownership/BOM/non-English text/quoting/formula escaping (headers and values)/100-column `other` overflow/10,000-row cap, and `loadEnv` validation for `ENCRYPTION_KEY`.
+
+
 
 
 

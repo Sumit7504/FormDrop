@@ -25,12 +25,15 @@ import {
   createSubmitIpRateLimiter,
 } from "./middleware/rateLimit";
 import { createEmailService, type EmailSender } from "./services/email";
+import type { TurnstileVerifier } from "./services/turnstile";
 
 export interface AppConfig {
   NODE_ENV: "development" | "test" | "production";
   APP_URL: string;
   JWT_SECRET: string;
+  encryptionKey?: string;
   emailSender?: EmailSender;
+  turnstileVerifier?: TurnstileVerifier;
 }
 
 export function createApp(config: AppConfig): express.Express {
@@ -53,6 +56,8 @@ export function createApp(config: AppConfig): express.Express {
       submitIpRateLimiter,
       submitFormRateLimiter,
       emailService,
+      encryptionKey: config.encryptionKey,
+      turnstileVerifier: config.turnstileVerifier,
     })
   );
 
@@ -92,6 +97,7 @@ export function createApp(config: AppConfig): express.Express {
     originCheck,
     createFormsRouter({
       jwtSecret: config.JWT_SECRET,
+      encryptionKey: config.encryptionKey,
       emailService,
       notifyEmailIpRateLimiter,
       notifyEmailUserRateLimiter,

@@ -277,7 +277,12 @@ describe("Phase 3 forms", () => {
       .send({ name: "Owner Form" });
     expect(valid.status).toBe(201);
 
-    for (const extra of forgedFields) {
+    // turnstileSecret is allowed on PATCH (Phase 6) to set or clear it, never on POST.
+    const patchDisallowedFields = forgedFields.filter(
+      (field) => !("turnstileSecret" in field)
+    );
+
+    for (const extra of patchDisallowedFields) {
       const patchRes = await request(app)
         .patch(`/api/forms/${valid.body.form.id}`)
         .set("Origin", APP_ORIGIN)
