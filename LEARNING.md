@@ -185,6 +185,29 @@ Plain-language guide to every file created in each phase.
 - **`client/src/pages/NotFoundPage.tsx`** — Simple "Page not found" card for unknown routes.
 - **`client/src/App.tsx`** & **`client/src/main.tsx`** — Configures React Router routes, unauthorized redirect handling, and `QueryClient` (no retries on `4xx` responses).
 
+## Phase 7b: Forms list and Setup page
+
+### New files
+
+- **`client/.env.example`** — Lists `VITE_PUBLIC_API_URL=` (name only).
+- **`client/src/vite-env.d.ts`** — TypeScript definitions for `VITE_PUBLIC_API_URL`.
+- **`client/src/config.ts`** — Exports `PUBLIC_API_URL`, using `localhost:4000` only in development and requiring `VITE_PUBLIC_API_URL` in production builds.
+- **`client/src/api/forms.ts`** — TanStack Query hooks for listing forms (`GET /api/forms`), fetching one form (`GET /api/forms/:id`), creating a form (`POST /api/forms`), and polling submission counts on the Setup page.
+- **`client/src/utils/formatTime.ts`** — Formats `lastReceivedAt` (`10:42` today, `24 Dec` otherwise), short website hostnames, and normalizes optional website URLs (adds `https://` when missing, omits when blank).
+- **`client/src/utils/snippets.ts`** — Builds the HTML and React code samples with hidden `_gotcha`. React sends URL-encoded data with `Accept: application/json`, keeps typed text on error, disables the button while sending, and uses explicit Turnstile rendering with reset after every send when Turnstile is enabled.
+- **`client/src/components/CopyButton.tsx`** — Accessible copy button showing `"Copied"` feedback.
+- **`client/src/components/FormTabs.tsx`** — Renders the `All forms` link, form title, and `Submissions | Setup | Settings` tabs.
+- **`client/src/pages/FormsListPage.tsx`** — `/forms` page showing form name, website, unread/total counts, last received time, or `"Verify email"` when `notifyVerifiedAt` is empty. Includes the inline `New form` creator (which navigates straight to Setup), plus loading, error with Retry, and empty states.
+- **`client/src/pages/FormSetupPage.tsx`** — `/forms/:id/setup` page with endpoint + copy button, HTML/React snippet switcher + copy button, and `"Send a test"` polling every 3 seconds (stopping after 5 minutes with a `"Check again"` button, and distinguishing inbox vs. spam arrival).
+- **`client/src/pages/FormPlaceholderTabPage.tsx`** — Clean `"coming next"` page for the `Submissions` and `Settings` tabs.
+
+### Updated / removed files
+
+- **`client/vite.config.ts`** — Fails production builds if `VITE_PUBLIC_API_URL` is missing or invalid.
+- **`client/src/App.tsx`** — Wires `/forms`, `/forms/:id/setup`, `/forms/:id/submissions`, and `/forms/:id/settings` (replacing `FormsPlaceholderPage.tsx`).
+- **`client/src/styles/global.css`** — Adds styles for form cards, tabs, endpoint row, code block, and responsive mobile layout.
+
+
 
 
 
