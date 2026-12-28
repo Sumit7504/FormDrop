@@ -112,5 +112,30 @@ Plain-language guide to every file created in each phase.
 
 - **`server/tests/submissions.test.ts`** — Covers public JSON and URL-encoded submissions, ordered `{ name, value }` pairs, skipping `_` fields, CORS preflight not counting toward limits, `415`/`413`/`400`/`404` responses (including HTML error pages for browser form posts), `_gotcha` honeypot, `Origin` mismatch (including `www.` match and `"null"` treated as no Origin), per-IP limiter running before per-form limiter (including IPv6), inbox pagination/search/counts/defaults, `GET`/`PATCH`/`DELETE /api/submissions/:id`, forms list stats excluding spam, form deletion cascading to submissions, auth (`401`), ownership/invalid ID (`404`), and wrong/missing `Origin` (`403`).
 
+## Phase 5: Email verification, password reset, and alerts
+
+### New files
+
+- **`server/src/utils/background.ts`** — Tracks background email tasks with `runInBackground` so HTTP responses are sent first and emails are delivered afterwards without crashing the server. Also exports `waitForBackgroundTasks()` so tests can wait cleanly without fixed sleeps.
+- **`server/src/models/EmailToken.ts`** — Stores SHA-256 hashes of random single-use tokens for `email_verify` (24h), `notify_verify` (24h), and `password_reset` (1h), with a MongoDB TTL index on `expiresAt`. Provides `issueEmailToken` (invalidating prior unused tokens for the same target) and atomic `consumeEmailToken`.
+- **`server/src/models/EmailQuota.ts`** — Atomic fixed-window counter backed by MongoDB (`EmailQuota` collection with TTL cleanup) enforcing **20 alerts per hour per form** and **3 verification or reset emails per hour per address**, even when requests arrive simultaneously.
+- **`server/src/services/email.ts`** — Defines the `EmailSender` interface, `createResendEmailSender` (using Resend, plain text only, never logging secrets or content), and `createEmailService` building verification, notify-email confirmation, password reset (all free of user-typed text), and submission alert emails (CRLF-stripped subject).
+
+### Updated files
+
+- **`server/.env.example`** — Added `RESEND_API_KEY=` and `EMAIL_FROM=` (names only).
+- **`server/src/config/env.ts`** — Requires `RESEND_API_KEY` and `EMAIL_FROM` when `NODE_ENV !== "test"` (optional in `test` mode for the fake sender).
+- **`server/src/middleware/rateLimit.ts`** — Added per-app limiters for resend verification, forgot password, reset password, and notify-email changes/resends (limited by both IP and user ID).
+- **`server/src/routes/auth.ts`** — Schedules verification email after sign-up reply; adds `POST /api/auth/verify-email` (also verifies owned forms using that address), `POST /api/auth/resend-verification`, `POST /api/auth/forgot-password` (identical reply for any email, background send), and `POST /api/auth/reset-password` (single-use token, increases `tokenVersion`, clears cookie).
+- **`server/src/routes/forms.ts`** — Adds `POST /api/forms/verify-notify-email` (works without login, placed before `requireAuth`), `POST /api/forms/:id/notify-email`, and `POST /api/forms/:id/notify-email/resend` (verified account required, IP + user rate limited, 3/hour per address quota).
+- **`server/src/routes/publicSubmit.ts`** — Sends submission alerts in the background after replying, only for `inbox` messages on forms with a verified `notifyEmail`, using the atomic 20/hour per-form quota and updating `notifyStatus` safely (`pending`, `sent`, `failed`, or `rate_limited`).
+- **`server/src/app.ts` & `server/src/server.ts`** — Initializes `EmailToken` and `EmailQuota` at startup, injects the Resend sender in production/dev (and fake sender in tests), and wires the new rate limiters inside `createApp`.
+- **`AGENTS.md`** — Adds `EmailToken` and `EmailQuota` models and `notifyStatus` values.
+
+### Tests
+
+- **`server/tests/email.test.ts`** — Uses a fake in-memory `EmailSender` and `waitForBackgroundTasks()` (zero fixed sleeps). Covers sign-up verification, hashed token storage, verify-email also verifying owned forms, single-use/concurrent/expired tokens, resend verification, 3/hour per-address cap, identical forgot-password replies, password reset bumping `tokenVersion`, notify-email changes (verified account required, stale link ignored, verify-notify-email works without login, user-scoped rate limit across different IPs), submission alerts (inbox only, never spam/unverified, failure safety, atomic 20/hour cap under concurrent submissions), and `loadEnv` checks.
+
+
 
 

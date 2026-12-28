@@ -30,7 +30,9 @@ Tests use a separate test database.
 Data
 User: email (unique, lowercase), passwordHash, emailVerifiedAt, tokenVersion (default 0)
 Form: ownerId, name, publicId (random, unique), websiteUrl, notifyEmail, notifyVerifiedAt, redirectUrl, turnstileSecret, aiEnabled (false), active
-Submission: ownerId, formId, data (ordered {name, value} pairs), status (inbox or spam), spamReason, read, notifyStatus, ai (category, urgency, summary, spamScore), createdAt
+Submission: ownerId, formId, data (ordered {name, value} pairs), status (inbox or spam), spamReason, read, notifyStatus (none, pending, sent, failed, rate_limited), ai (category, urgency, summary, spamScore), createdAt
+EmailToken: userId, formId, email, type (email_verify, password_reset, notify_verify), tokenHash (unique SHA-256), expiresAt (TTL), usedAt
+EmailQuota: key (unique), count, expiresAt (TTL)
 Security rules
 The server decides all permissions. Every dashboard query filters by the owner. Another user's item returns 404.
 Login uses an httpOnly, Secure, SameSite=Lax cookie. Dashboard requests that change data must pass an Origin check.

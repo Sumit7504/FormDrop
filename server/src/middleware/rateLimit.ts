@@ -4,19 +4,27 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
 const SUBMIT_WINDOW_MS = 60 * 1000;
 
+function sendRateLimited(_req: Request, res: Response, message: string): void {
+  res.status(429).json({
+    error: {
+      code: "RATE_LIMITED",
+      message,
+    },
+  });
+}
+
 export function createSignupRateLimiter() {
   return rateLimit({
     windowMs: AUTH_WINDOW_MS,
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (_req, res) => {
-      res.status(429).json({
-        error: {
-          code: "RATE_LIMITED",
-          message: "Too many sign-up attempts. Please try again later.",
-        },
-      });
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many sign-up attempts. Please try again later."
+      );
     },
   });
 }
@@ -28,13 +36,94 @@ export function createLoginRateLimiter() {
     skipSuccessfulRequests: true,
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (_req, res) => {
-      res.status(429).json({
-        error: {
-          code: "RATE_LIMITED",
-          message: "Too many failed login attempts. Please try again later.",
-        },
-      });
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many failed login attempts. Please try again later."
+      );
+    },
+  });
+}
+
+export function createResendVerificationRateLimiter() {
+  return rateLimit({
+    windowMs: AUTH_WINDOW_MS,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many verification email requests. Please try again later."
+      );
+    },
+  });
+}
+
+export function createForgotPasswordRateLimiter() {
+  return rateLimit({
+    windowMs: AUTH_WINDOW_MS,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many password reset requests. Please try again later."
+      );
+    },
+  });
+}
+
+export function createResetPasswordRateLimiter() {
+  return rateLimit({
+    windowMs: AUTH_WINDOW_MS,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many password reset attempts. Please try again later."
+      );
+    },
+  });
+}
+
+export function createNotifyEmailIpRateLimiter() {
+  return rateLimit({
+    windowMs: AUTH_WINDOW_MS,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many notification email requests. Please try again later."
+      );
+    },
+  });
+}
+
+export function createNotifyEmailUserRateLimiter() {
+  return rateLimit({
+    windowMs: AUTH_WINDOW_MS,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) =>
+      req.user?.id ? `user:${req.user.id}` : ipKeyGenerator(req.ip ?? ""),
+    handler: (req, res) => {
+      sendRateLimited(
+        req,
+        res,
+        "Too many notification email requests for this account. Please try again later."
+      );
     },
   });
 }

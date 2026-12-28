@@ -6,8 +6,15 @@ import express, {
   type RequestHandler,
   type Response,
 } from "express";
+import {
+  MAX_ALERTS_PER_HOUR_PER_FORM,
+  ONE_HOUR_MS,
+  consumeEmailQuota,
+} from "../models/EmailQuota";
 import { Form } from "../models/Form";
 import { Submission, type SubmissionField } from "../models/Submission";
+import type { EmailService } from "../services/email";
+import { runInBackground } from "../utils/background";
 
 const MAX_FIELDS = 50;
 const MAX_BODY_LIMIT = "100kb";
@@ -150,6 +157,7 @@ function normalizeHostname(raw: string | undefined | null): string | null {
 export interface PublicSubmitRouterOptions {
   submitIpRateLimiter: RequestHandler;
   submitFormRateLimiter: RequestHandler;
+  emailService?: EmailService;
 }
 
 export function createPublicSubmitRouter(
@@ -282,7 +290,7 @@ export function createPublicSubmitRouter(
           }
         }
 
-        await Submission.create({
+        const submission = await Submission.create({
           ownerId: form.ownerId,
           formId: form._id,
           data: fields,
@@ -294,6 +302,54 @@ export function createPublicSubmitRouter(
         });
 
         sendSubmitSuccess(req, res);
+
+        if (
+          options.emailService &&
+          status === "inbox" &&
+          form.notifyVerifiedAt !== null
+        ) {
+          const emailService = options.emailService;
+          const submissionDocId = submission._id;
+          const submissionId = submission._id.toString();
+          const formId = form._id.toString();
+          const formName = form.name;
+          const to = form.notifyEmail;
+
+          runInBackground(async () => {
+            const allowed = await consumeEmailQuota(
+              `alert:${formId}`,
+              MAX_ALERTS_PER_HOUR_PER_FORM,
+              ONE_HOUR_MS
+            );
+            if (!allowed) {
+              await Submission.findByIdAndUpdate(submissionDocId, {
+                $set: { notifyStatus: "rate_limited" },
+              }).exec();
+              return;
+            }
+
+            await Submission.findByIdAndUpdate(submissionDocId, {
+              $set: { notifyStatus: "pending" },
+            }).exec();
+
+            try {
+              await emailService.sendSubmissionAlert({
+                to,
+                formName,
+                formId,
+                submissionId,
+                data: fields,
+              });
+              await Submission.findByIdAndUpdate(submissionDocId, {
+                $set: { notifyStatus: "sent" },
+              }).exec();
+            } catch {
+              await Submission.findByIdAndUpdate(submissionDocId, {
+                $set: { notifyStatus: "failed" },
+              }).exec();
+            }
+          });
+        }
       } catch (err) {
         next(err);
       }

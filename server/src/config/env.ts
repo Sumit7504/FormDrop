@@ -21,6 +21,16 @@ const envSchema = z
       .string()
       .trim()
       .min(32, "JWT_SECRET must be at least 32 characters"),
+    RESEND_API_KEY: z
+      .string()
+      .trim()
+      .min(1, "RESEND_API_KEY cannot be empty")
+      .optional(),
+    EMAIL_FROM: z
+      .string()
+      .trim()
+      .min(1, "EMAIL_FROM cannot be empty")
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "test") {
@@ -31,12 +41,28 @@ const envSchema = z
           message: "MONGODB_URI_TEST is required when NODE_ENV is test",
         });
       }
-    } else if (!data.MONGODB_URI) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["MONGODB_URI"],
-        message: "MONGODB_URI is required when NODE_ENV is not test",
-      });
+    } else {
+      if (!data.MONGODB_URI) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["MONGODB_URI"],
+          message: "MONGODB_URI is required when NODE_ENV is not test",
+        });
+      }
+      if (!data.RESEND_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["RESEND_API_KEY"],
+          message: "RESEND_API_KEY is required when NODE_ENV is not test",
+        });
+      }
+      if (!data.EMAIL_FROM) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["EMAIL_FROM"],
+          message: "EMAIL_FROM is required when NODE_ENV is not test",
+        });
+      }
     }
   });
 

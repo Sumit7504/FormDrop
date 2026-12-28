@@ -1,14 +1,26 @@
 import { randomBytes } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { createRequireAuth } from "../middleware/auth";
+import {
+  MAX_AUTH_EMAILS_PER_HOUR_PER_ADDRESS,
+  ONE_HOUR_MS,
+  consumeEmailQuota,
+} from "../models/EmailQuota";
+import {
+  VERIFY_TOKEN_TTL_MS,
+  consumeEmailToken,
+  issueEmailToken,
+} from "../models/EmailToken";
 import { Form, toPublicForm, type PublicForm } from "../models/Form";
 import {
   Submission,
   toPublicSubmission,
   type SubmissionStatus,
 } from "../models/Submission";
+import type { EmailService } from "../services/email";
+import { runInBackground } from "../utils/background";
 import { AppError } from "../utils/errors";
 
 const SUBMISSIONS_PAGE_SIZE = 20;
@@ -141,13 +153,107 @@ function getParamId(raw: string | string[] | undefined): string | null {
   return raw;
 }
 
+const notifyEmailSchema = z
+  .object({
+    notifyEmail: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.email("Enter a valid email address")),
+  })
+  .strict();
+
+const tokenSchema = z
+  .object({
+    token: z.string().trim().min(1, "Token is required"),
+  })
+  .strict();
+
+function scheduleNotifyEmailVerification(
+  emailService: EmailService | undefined,
+  userId: Types.ObjectId,
+  formId: Types.ObjectId,
+  email: string
+): void {
+  if (!emailService) {
+    return;
+  }
+  runInBackground(async () => {
+    const allowed = await consumeEmailQuota(
+      `auth-email:${email.toLowerCase()}`,
+      MAX_AUTH_EMAILS_PER_HOUR_PER_ADDRESS,
+      ONE_HOUR_MS
+    );
+    if (!allowed) {
+      return;
+    }
+    const rawToken = await issueEmailToken({
+      userId,
+      formId,
+      email,
+      type: "notify_verify",
+      ttlMs: VERIFY_TOKEN_TTL_MS,
+    });
+    await emailService.sendNotifyEmailVerification(email, rawToken);
+  });
+}
+
 export interface FormsRouterOptions {
   jwtSecret: string;
+  emailService?: EmailService;
+  notifyEmailIpRateLimiter: RequestHandler;
+  notifyEmailUserRateLimiter: RequestHandler;
 }
 
 export function createFormsRouter(options: FormsRouterOptions): Router {
   const router = Router();
   const requireAuth = createRequireAuth(options.jwtSecret);
+
+  // Public verification link endpoint (works without login; protected by originCheck).
+  router.post("/verify-notify-email", async (req, res, next) => {
+    try {
+      const parsed = tokenSchema.safeParse(req.body);
+      if (!parsed.success) {
+        next(
+          new AppError(
+            400,
+            "INVALID_TOKEN",
+            "Verification link is invalid or has expired"
+          )
+        );
+        return;
+      }
+
+      const consumed = await consumeEmailToken(
+        parsed.data.token,
+        "notify_verify"
+      );
+      if (!consumed || !consumed.formId) {
+        next(
+          new AppError(
+            400,
+            "INVALID_TOKEN",
+            "Verification link is invalid or has expired"
+          )
+        );
+        return;
+      }
+
+      await Form.findOneAndUpdate(
+        {
+          _id: consumed.formId,
+          ownerId: consumed.userId,
+          notifyEmail: consumed.email,
+        },
+        { $set: { notifyVerifiedAt: new Date() } },
+        { returnDocument: "after" }
+      ).exec();
+
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.use(requireAuth);
 
@@ -207,6 +313,9 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
 
       const ownerId = new Types.ObjectId(req.user!.id);
       const notifyEmail = req.user!.email;
+      const notifyVerifiedAt = req.user!.emailVerifiedAt
+        ? new Date(req.user!.emailVerifiedAt)
+        : null;
 
       for (let attempt = 0; attempt < MAX_PUBLIC_ID_RETRIES; attempt++) {
         try {
@@ -217,7 +326,7 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
             websiteUrl: parsed.data.websiteUrl ?? null,
             redirectUrl: parsed.data.redirectUrl ?? null,
             notifyEmail,
-            notifyVerifiedAt: null,
+            notifyVerifiedAt,
             aiEnabled: false,
             active: parsed.data.active,
           });
@@ -380,6 +489,146 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
       next(err);
     }
   });
+
+  router.post(
+    "/:id/notify-email",
+    options.notifyEmailIpRateLimiter,
+    options.notifyEmailUserRateLimiter,
+    async (req, res, next) => {
+      try {
+        const user = req.user!;
+        if (!user.emailVerifiedAt) {
+          next(
+            new AppError(
+              403,
+              "EMAIL_NOT_VERIFIED",
+              "Verify your account email before changing notification email"
+            )
+          );
+          return;
+        }
+
+        const formId = getParamId(req.params.id);
+        if (!formId) {
+          next(formNotFound());
+          return;
+        }
+
+        const parsed = notifyEmailSchema.safeParse(req.body);
+        if (!parsed.success) {
+          const message = parsed.error.issues[0]?.message ?? "Invalid input";
+          next(new AppError(400, "VALIDATION_ERROR", message));
+          return;
+        }
+
+        const ownerId = new Types.ObjectId(user.id);
+        const existing = await Form.findOne({ _id: formId, ownerId }).exec();
+        if (!existing) {
+          next(formNotFound());
+          return;
+        }
+
+        const nextEmail = parsed.data.notifyEmail;
+
+        if (nextEmail === user.email) {
+          const updated = await Form.findOneAndUpdate(
+            { _id: formId, ownerId },
+            {
+              $set: {
+                notifyEmail: user.email,
+                notifyVerifiedAt: new Date(user.emailVerifiedAt),
+              },
+            },
+            { returnDocument: "after", runValidators: true }
+          ).exec();
+          if (!updated) {
+            next(formNotFound());
+            return;
+          }
+          res.status(200).json({ form: toPublicForm(updated) });
+          return;
+        }
+
+        if (nextEmail === existing.notifyEmail && existing.notifyVerifiedAt) {
+          res.status(200).json({ form: toPublicForm(existing) });
+          return;
+        }
+
+        const updated = await Form.findOneAndUpdate(
+          { _id: formId, ownerId },
+          {
+            $set: {
+              notifyEmail: nextEmail,
+              notifyVerifiedAt: null,
+            },
+          },
+          { returnDocument: "after", runValidators: true }
+        ).exec();
+        if (!updated) {
+          next(formNotFound());
+          return;
+        }
+
+        res.status(200).json({ form: toPublicForm(updated) });
+
+        scheduleNotifyEmailVerification(
+          options.emailService,
+          ownerId,
+          updated._id,
+          nextEmail
+        );
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    "/:id/notify-email/resend",
+    options.notifyEmailIpRateLimiter,
+    options.notifyEmailUserRateLimiter,
+    async (req, res, next) => {
+      try {
+        const user = req.user!;
+        if (!user.emailVerifiedAt) {
+          next(
+            new AppError(
+              403,
+              "EMAIL_NOT_VERIFIED",
+              "Verify your account email before changing notification email"
+            )
+          );
+          return;
+        }
+
+        const formId = getParamId(req.params.id);
+        if (!formId) {
+          next(formNotFound());
+          return;
+        }
+
+        const ownerId = new Types.ObjectId(user.id);
+        const form = await Form.findOne({ _id: formId, ownerId }).exec();
+        if (!form) {
+          next(formNotFound());
+          return;
+        }
+
+        res.status(200).json({ ok: true });
+
+        if (!form.notifyVerifiedAt) {
+          scheduleNotifyEmailVerification(
+            options.emailService,
+            ownerId,
+            form._id,
+            form.notifyEmail
+          );
+        }
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   router.delete("/:id", async (req, res, next) => {
     try {

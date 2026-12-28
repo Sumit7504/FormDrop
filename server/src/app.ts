@@ -14,22 +14,32 @@ import { errorHandler } from "./middleware/errorHandler";
 import { notFoundHandler } from "./middleware/notFound";
 import { createOriginCheck } from "./middleware/originCheck";
 import {
+  createForgotPasswordRateLimiter,
   createLoginRateLimiter,
+  createNotifyEmailIpRateLimiter,
+  createNotifyEmailUserRateLimiter,
+  createResendVerificationRateLimiter,
+  createResetPasswordRateLimiter,
   createSignupRateLimiter,
   createSubmitFormRateLimiter,
   createSubmitIpRateLimiter,
 } from "./middleware/rateLimit";
+import { createEmailService, type EmailSender } from "./services/email";
 
 export interface AppConfig {
   NODE_ENV: "development" | "test" | "production";
   APP_URL: string;
   JWT_SECRET: string;
+  emailSender?: EmailSender;
 }
 
 export function createApp(config: AppConfig): express.Express {
   const app = express();
   const allowedOrigin = new URL(config.APP_URL).origin;
   const isProduction = config.NODE_ENV === "production";
+  const emailService = config.emailSender
+    ? createEmailService(config.emailSender, config.APP_URL)
+    : undefined;
 
   app.use(helmet());
   app.use(cookieParser());
@@ -42,6 +52,7 @@ export function createApp(config: AppConfig): express.Express {
     createPublicSubmitRouter({
       submitIpRateLimiter,
       submitFormRateLimiter,
+      emailService,
     })
   );
 
@@ -54,6 +65,11 @@ export function createApp(config: AppConfig): express.Express {
   const originCheck = createOriginCheck(allowedOrigin);
   const signupRateLimiter = createSignupRateLimiter();
   const loginRateLimiter = createLoginRateLimiter();
+  const resendVerificationRateLimiter = createResendVerificationRateLimiter();
+  const forgotPasswordRateLimiter = createForgotPasswordRateLimiter();
+  const resetPasswordRateLimiter = createResetPasswordRateLimiter();
+  const notifyEmailIpRateLimiter = createNotifyEmailIpRateLimiter();
+  const notifyEmailUserRateLimiter = createNotifyEmailUserRateLimiter();
 
   app.use("/api", apiCors);
   app.use("/api/health", healthRouter);
@@ -63,14 +79,23 @@ export function createApp(config: AppConfig): express.Express {
     createAuthRouter({
       jwtSecret: config.JWT_SECRET,
       isProduction,
+      emailService,
       signupRateLimiter,
       loginRateLimiter,
+      resendVerificationRateLimiter,
+      forgotPasswordRateLimiter,
+      resetPasswordRateLimiter,
     })
   );
   app.use(
     "/api/forms",
     originCheck,
-    createFormsRouter({ jwtSecret: config.JWT_SECRET })
+    createFormsRouter({
+      jwtSecret: config.JWT_SECRET,
+      emailService,
+      notifyEmailIpRateLimiter,
+      notifyEmailUserRateLimiter,
+    })
   );
   app.use(
     "/api/submissions",
