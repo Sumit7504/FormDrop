@@ -7,12 +7,14 @@ import {
   useLocation,
   useNavigate,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 import { authKeys } from "./api/auth";
 import { setUnauthorizedHandler } from "./api/client";
 import { RedirectIfAuthed, RequireAuth } from "./components/RouteGuards";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
-import { FormPlaceholderTabPage } from "./pages/FormPlaceholderTabPage";
+import { FormInboxPage } from "./pages/FormInboxPage";
+import { FormSettingsPage } from "./pages/FormSettingsPage";
 import { FormSetupPage } from "./pages/FormSetupPage";
 import { FormsListPage } from "./pages/FormsListPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -24,7 +26,20 @@ import { VerifyNotifyEmailPage } from "./pages/VerifyNotifyEmailPage";
 
 function FormIndexRedirect() {
   const { id } = useParams<{ id: string }>();
-  return <Navigate to={id ? `/forms/${id}/setup` : "/forms"} replace />;
+  const [searchParams] = useSearchParams();
+  if (!id) {
+    return <Navigate to="/forms" replace />;
+  }
+  const submissionId = searchParams.get("submission")?.trim();
+  if (submissionId) {
+    return (
+      <Navigate
+        to={`/forms/${id}/submissions?submission=${encodeURIComponent(submissionId)}`}
+        replace
+      />
+    );
+  }
+  return <Navigate to={`/forms/${id}/setup`} replace />;
 }
 
 export function App() {
@@ -97,20 +112,14 @@ export function App() {
       <Route
         path="/forms/:id/submissions"
         element={
-          <RequireAuth>
-            {(user) => (
-              <FormPlaceholderTabPage user={user} section="Submissions" />
-            )}
-          </RequireAuth>
+          <RequireAuth>{(user) => <FormInboxPage user={user} />}</RequireAuth>
         }
       />
       <Route
         path="/forms/:id/settings"
         element={
           <RequireAuth>
-            {(user) => (
-              <FormPlaceholderTabPage user={user} section="Settings" />
-            )}
+            {(user) => <FormSettingsPage user={user} />}
           </RequireAuth>
         }
       />

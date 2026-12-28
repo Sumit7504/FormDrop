@@ -207,6 +207,23 @@ Plain-language guide to every file created in each phase.
 - **`client/src/App.tsx`** — Wires `/forms`, `/forms/:id/setup`, `/forms/:id/submissions`, and `/forms/:id/settings` (replacing `FormsPlaceholderPage.tsx`).
 - **`client/src/styles/global.css`** — Adds styles for form cards, tabs, endpoint row, code block, and responsive mobile layout.
 
+## Phase 7c: Inbox and Settings pages
+
+### New files
+
+- **`client/src/api/submissions.ts`** — TanStack Query hooks for listing submissions (`status`, `search`, `page`), loading a single submission by ID, updating `read`/`status` (invalidating list and forms counts), deleting a submission, and downloading CSV exports with credentials.
+- **`client/src/utils/submissionDisplay.ts`** — Plain-text formatting helpers: picks a message title/preview, validates `mailto:` reply-to emails safely, formats list dates (`10:42`, `Yesterday`, `24 Dec`), and explains spam reasons and alert statuses.
+- **`client/src/pages/FormInboxPage.tsx`** — `/forms/:id/submissions`: two-column inbox (list left, message right; on phones shows list OR message with a **Back to messages** button). Supports Inbox/Spam counts, debounced search and tab changes resetting to page 1, opening `?submission=` links (including after login), marking read only when clicked or opened via link, plain-text rendering only, reply-by-email, mark spam/not spam, delete with inline confirmation (never leaving an empty page and updating unread counts), and CSV export.
+- **`client/src/pages/FormSettingsPage.tsx`** — `/forms/:id/settings`: notification email card (verified status, change, resend), form name/redirect/active settings, allowed website and Turnstile secret key (never shown, autofill disabled, warning to add widget in Setup first), diff-only `PATCH` (blank optional fields send `null`), background refetch protection so typing is never overwritten, and delete form with inline confirmation.
+
+### Updated / removed files
+
+- **`client/src/api/forms.ts`** — Added `useUpdateForm`, `useDeleteForm`, `useChangeNotifyEmail`, and `useResendNotifyEmail` hooks.
+- **`client/src/App.tsx`** — Updated `FormIndexRedirect` so alert email links (`/forms/:id?submission=...`) open that exact submission even after login, and wired `FormInboxPage` and `FormSettingsPage`.
+- **`client/src/styles/global.css`** — Added styles for the two-column inbox, `#EDF1FC` selected row, phone list/detail toggle, danger buttons, and Settings cards.
+- **Removed `client/src/pages/FormPlaceholderTabPage.tsx`** — Replaced by the real Inbox and Settings pages.
+
+
 
 
 

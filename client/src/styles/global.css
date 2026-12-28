@@ -593,3 +593,252 @@ select:focus-visible {
     align-items: stretch;
   }
 }
+
+/* Phase 7c: Inbox & Settings */
+.btn-danger-outline {
+  background: var(--color-panel);
+  color: var(--color-danger);
+  border-color: var(--color-control-border);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+}
+
+.btn-danger {
+  background: var(--color-danger);
+  color: #FFFFFF;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #871F1B;
+}
+
+.inbox-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.inbox-list-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.inbox-controls {
+  padding: 16px;
+  border-bottom: 1px solid var(--color-line);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inbox-status-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.inbox-state {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.submission-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.submission-row {
+  width: 100%;
+  text-align: left;
+  background: var(--color-panel);
+  border: 0;
+  border-bottom: 1px solid var(--color-line);
+  padding: 14px 16px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: inherit;
+  color: var(--color-text);
+  min-height: 68px;
+}
+
+.submission-row:hover {
+  background: #FAFBFD;
+}
+
+.submission-row.selected {
+  background: var(--color-selected);
+}
+
+.submission-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.submission-row-title {
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.submission-row-title.unread {
+  font-weight: 700;
+}
+
+.submission-row-time {
+  font-size: 13px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.submission-row-preview {
+  font-size: 13px;
+  color: var(--color-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pagination {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--color-line);
+}
+
+.inbox-detail-panel {
+  min-height: 320px;
+}
+
+.mobile-back-row {
+  display: none;
+  margin-bottom: 16px;
+}
+
+.message-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.message-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.message-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.confirm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.field-item {
+  padding: 14px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.field-item-name {
+  font-size: 13px;
+  color: var(--color-muted);
+  margin-bottom: 4px;
+}
+
+.field-item-value {
+  margin: 0;
+  font-size: 15px;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message-footer {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+  font-size: 14px;
+}
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 720px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-accent);
+}
+
+.notify-unverified-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.danger-panel {
+  border-color: #E7C2C0;
+}
+
+@media (max-width: 768px) {
+  .inbox-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inbox-grid.has-selection .inbox-list-panel {
+    display: none;
+  }
+
+  .inbox-grid.no-selection .inbox-detail-panel {
+    display: none;
+  }
+
+  .mobile-back-row {
+    display: block;
+  }
+}

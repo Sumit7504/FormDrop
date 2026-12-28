@@ -117,3 +117,64 @@ export function useFormSubmissionCounts(
       ),
   });
 }
+
+export interface UpdateFormInput {
+  name?: string;
+  websiteUrl?: string | null;
+  redirectUrl?: string | null;
+  active?: boolean;
+  turnstileSecret?: string | null;
+}
+
+export function useUpdateForm(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateFormInput) =>
+      apiFetch<{ form: PublicForm }>(`/api/forms/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: async (data) => {
+      queryClient.setQueryData(formKeys.detail(id), data.form);
+      await queryClient.invalidateQueries({ queryKey: formKeys.all });
+    },
+  });
+}
+
+export function useDeleteForm() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ ok: true }>(`/api/forms/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: async (_data, deletedId) => {
+      queryClient.removeQueries({ queryKey: formKeys.detail(deletedId) });
+      await queryClient.invalidateQueries({ queryKey: formKeys.all });
+    },
+  });
+}
+
+export function useChangeNotifyEmail(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (notifyEmail: string) =>
+      apiFetch<{ form: PublicForm }>(`/api/forms/${id}/notify-email`, {
+        method: "POST",
+        body: JSON.stringify({ notifyEmail }),
+      }),
+    onSuccess: async (data) => {
+      queryClient.setQueryData(formKeys.detail(id), data.form);
+      await queryClient.invalidateQueries({ queryKey: formKeys.all });
+    },
+  });
+}
+
+export function useResendNotifyEmail(id: string) {
+  return useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: true }>(`/api/forms/${id}/notify-email/resend`, {
+        method: "POST",
+      }),
+  });
+}
