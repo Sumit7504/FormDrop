@@ -1,3 +1,4 @@
+import path from "node:path";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -34,6 +35,18 @@ export interface AppConfig {
   encryptionKey?: string;
   emailSender?: EmailSender;
   turnstileVerifier?: TurnstileVerifier;
+  trustProxy?: number;
+  debugIp?: boolean;
+  clientDistDir?: string;
+}
+
+function isApiOrSubmitPath(reqPath: string): boolean {
+  return (
+    reqPath === "/api" ||
+    reqPath.startsWith("/api/") ||
+    reqPath === "/f" ||
+    reqPath.startsWith("/f/")
+  );
 }
 
 export function createApp(config: AppConfig): express.Express {
@@ -44,7 +57,27 @@ export function createApp(config: AppConfig): express.Express {
     ? createEmailService(config.emailSender, config.APP_URL)
     : undefined;
 
-  app.use(helmet());
+  app.set("trust proxy", config.trustProxy && config.trustProxy > 0 ? config.trustProxy : false);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "https://fonts.googleapis.com", "'unsafe-inline'"],
+          fontSrc: ["'self'", "https://fonts.gstatic.com"],
+          imgSrc: ["'self'", "data:"],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    })
+  );
   app.use(cookieParser());
 
   // Public submission route runs BEFORE dashboard body parsers and /api CORS.
@@ -78,6 +111,22 @@ export function createApp(config: AppConfig): express.Express {
 
   app.use("/api", apiCors);
   app.use("/api/health", healthRouter);
+
+  if (config.debugIp) {
+    app.get("/api/debug-ip", (req, res) => {
+      const forwarded = req.get("X-Forwarded-For") ?? "";
+      const xForwardedForCount = forwarded
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0).length;
+
+      res.status(200).json({
+        ip: req.ip ?? "",
+        xForwardedForCount,
+      });
+    });
+  }
+
   app.use(
     "/api/auth",
     originCheck,
@@ -108,6 +157,24 @@ export function createApp(config: AppConfig): express.Express {
     originCheck,
     createSubmissionsRouter({ jwtSecret: config.JWT_SECRET })
   );
+
+  if (config.clientDistDir) {
+    const distDir = path.resolve(config.clientDistDir);
+    const indexHtmlPath = path.join(distDir, "index.html");
+
+    app.use(express.static(distDir, { index: false }));
+
+    app.use((req, res, next) => {
+      if (
+        (req.method === "GET" || req.method === "HEAD") &&
+        !isApiOrSubmitPath(req.path)
+      ) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      next();
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

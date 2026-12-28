@@ -8,6 +8,9 @@ import express, {
 } from "express";
 import {
   MAX_ALERTS_PER_HOUR_PER_FORM,
+  MAX_INBOX_PER_DAY_PER_FORM,
+  MAX_SPAM_PER_DAY_PER_FORM,
+  ONE_DAY_MS,
   ONE_HOUR_MS,
   consumeEmailQuota,
 } from "../models/EmailQuota";
@@ -350,6 +353,35 @@ export function createPublicSubmitRouter(
           if (websiteHost && originHost && websiteHost !== originHost) {
             status = "spam";
             spamReason = "origin_mismatch";
+          }
+        }
+
+        // Separate daily caps so spam floods never consume real message quota.
+        if (status === "spam") {
+          const spamAllowed = await consumeEmailQuota(
+            `submit-spam-day:${form._id.toString()}`,
+            MAX_SPAM_PER_DAY_PER_FORM,
+            ONE_DAY_MS
+          );
+          if (!spamAllowed) {
+            sendSubmitSuccess(req, res, form.redirectUrl);
+            return;
+          }
+        } else {
+          const inboxAllowed = await consumeEmailQuota(
+            `submit-inbox-day:${form._id.toString()}`,
+            MAX_INBOX_PER_DAY_PER_FORM,
+            ONE_DAY_MS
+          );
+          if (!inboxAllowed) {
+            sendSubmitError(
+              req,
+              res,
+              429,
+              "DAILY_LIMIT_REACHED",
+              "This form has reached its daily message limit. Please try again tomorrow."
+            );
+            return;
           }
         }
 

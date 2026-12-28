@@ -72,8 +72,9 @@ function parseSearchQuery(raw: unknown): string {
 
 const MAX_NAME_LENGTH = 80;
 const MAX_URL_LENGTH = 2048;
+const MAX_FORMS_PER_ACCOUNT = 20;
 const PUBLIC_ID_BYTES = 12;
-const MAX_PUBLIC_ID_RETRIES = 3;
+const MAX_CREATE_RETRIES = 25;
 
 function parseHttpUrl(value: string): URL | null {
   try {
@@ -156,6 +157,18 @@ function isDuplicateKeyError(err: unknown): boolean {
     "code" in err &&
     (err as { code?: unknown }).code === 11000
   );
+}
+
+function isFormSlotConflict(err: unknown): boolean {
+  if (!isDuplicateKeyError(err)) {
+    return false;
+  }
+  const keyPattern = (err as { keyPattern?: Record<string, unknown> })
+    .keyPattern;
+  if (keyPattern && "formSlot" in keyPattern) {
+    return true;
+  }
+  return err instanceof Error && err.message.includes("formSlot");
 }
 
 function formNotFound(): AppError {
@@ -335,10 +348,53 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
         ? new Date(req.user!.emailVerifiedAt)
         : null;
 
-      for (let attempt = 0; attempt < MAX_PUBLIC_ID_RETRIES; attempt++) {
+      for (let attempt = 0; attempt < MAX_CREATE_RETRIES; attempt++) {
+        const existingForms = await Form.find({ ownerId })
+          .select("+formSlot")
+          .lean()
+          .exec();
+
+        if (existingForms.length >= MAX_FORMS_PER_ACCOUNT) {
+          next(
+            new AppError(
+              403,
+              "FORM_LIMIT_REACHED",
+              `You can create up to ${MAX_FORMS_PER_ACCOUNT} forms per account.`
+            )
+          );
+          return;
+        }
+
+        const usedSlots = new Set<number>();
+        for (const doc of existingForms) {
+          if (typeof doc.formSlot === "number") {
+            usedSlots.add(doc.formSlot);
+          }
+        }
+
+        let freeSlot: number | null = null;
+        for (let slot = 0; slot < MAX_FORMS_PER_ACCOUNT; slot++) {
+          if (!usedSlots.has(slot)) {
+            freeSlot = slot;
+            break;
+          }
+        }
+
+        if (freeSlot === null) {
+          next(
+            new AppError(
+              403,
+              "FORM_LIMIT_REACHED",
+              `You can create up to ${MAX_FORMS_PER_ACCOUNT} forms per account.`
+            )
+          );
+          return;
+        }
+
         try {
           const form = await Form.create({
             ownerId,
+            formSlot: freeSlot,
             name: parsed.data.name,
             publicId: generatePublicId(),
             websiteUrl: parsed.data.websiteUrl ?? null,
@@ -351,12 +407,23 @@ export function createFormsRouter(options: FormsRouterOptions): Router {
           res.status(201).json({ form: toPublicForm(form) });
           return;
         } catch (err) {
-          if (isDuplicateKeyError(err) && attempt < MAX_PUBLIC_ID_RETRIES - 1) {
+          if (
+            (isFormSlotConflict(err) || isDuplicateKeyError(err)) &&
+            attempt < MAX_CREATE_RETRIES - 1
+          ) {
             continue;
           }
           throw err;
         }
       }
+
+      next(
+        new AppError(
+          403,
+          "FORM_LIMIT_REACHED",
+          `You can create up to ${MAX_FORMS_PER_ACCOUNT} forms per account.`
+        )
+      );
     } catch (err) {
       next(err);
     }

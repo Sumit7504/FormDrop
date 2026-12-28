@@ -1,8 +1,11 @@
 import { Schema, model } from "mongoose";
 
 export const ONE_HOUR_MS = 60 * 60 * 1000;
+export const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 export const MAX_ALERTS_PER_HOUR_PER_FORM = 20;
 export const MAX_AUTH_EMAILS_PER_HOUR_PER_ADDRESS = 3;
+export const MAX_INBOX_PER_DAY_PER_FORM = 500;
+export const MAX_SPAM_PER_DAY_PER_FORM = 200;
 
 export interface EmailQuotaFields {
   key: string;

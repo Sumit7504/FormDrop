@@ -1,3 +1,4 @@
+import path from "node:path";
 import { createApp } from "./app";
 import { connectDatabase, disconnectDatabase } from "./config/db";
 import { loadEnv } from "./config/env";
@@ -8,6 +9,9 @@ import { Submission } from "./models/Submission";
 import { User } from "./models/User";
 import { createResendEmailSender } from "./services/email";
 import { createCloudflareTurnstileVerifier } from "./services/turnstile";
+import { waitForBackgroundTasks } from "./utils/background";
+
+const SHUTDOWN_EMAIL_TIMEOUT_MS = 10_000;
 
 async function startServer(): Promise<void> {
   const env = loadEnv();
@@ -37,6 +41,11 @@ async function startServer(): Promise<void> {
       ? createResendEmailSender(env.RESEND_API_KEY, env.EMAIL_FROM)
       : undefined;
 
+  const clientDistDir =
+    env.NODE_ENV === "production"
+      ? path.resolve(__dirname, "../../client/dist")
+      : undefined;
+
   const app = createApp({
     NODE_ENV: env.NODE_ENV,
     APP_URL: env.APP_URL,
@@ -44,16 +53,39 @@ async function startServer(): Promise<void> {
     encryptionKey: env.ENCRYPTION_KEY,
     emailSender,
     turnstileVerifier: createCloudflareTurnstileVerifier(),
+    trustProxy: env.TRUST_PROXY,
+    debugIp: env.DEBUG_IP,
+    clientDistDir,
   });
+
   const server = app.listen(env.PORT, () => {
     console.log(`Server listening on port ${env.PORT} (${env.NODE_ENV})`);
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.log(`Received ${signal}. Shutting down gracefully...`);
+
     server.close(async () => {
-      await disconnectDatabase();
-      process.exit(0);
+      let timeoutId: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          waitForBackgroundTasks(),
+          new Promise<void>((resolve) => {
+            timeoutId = setTimeout(resolve, SHUTDOWN_EMAIL_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
+        await disconnectDatabase();
+        process.exit(0);
+      }
     });
   };
 

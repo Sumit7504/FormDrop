@@ -2,6 +2,7 @@ import { Schema, model, type Document, type Types } from "mongoose";
 
 export interface FormFields {
   ownerId: Types.ObjectId;
+  formSlot?: number;
   name: string;
   publicId: string;
   websiteUrl: string | null;
@@ -39,6 +40,12 @@ const formSchema = new Schema<FormFields>(
       ref: "User",
       required: true,
       index: true,
+    },
+    formSlot: {
+      type: Number,
+      min: 0,
+      max: 19,
+      select: false,
     },
     name: {
       type: String,
@@ -85,6 +92,14 @@ const formSchema = new Schema<FormFields>(
   },
   {
     timestamps: true,
+  }
+);
+
+formSchema.index(
+  { ownerId: 1, formSlot: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { formSlot: { $type: "number" } },
   }
 );
 

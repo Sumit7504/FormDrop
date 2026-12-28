@@ -223,6 +223,26 @@ Plain-language guide to every file created in each phase.
 - **`client/src/styles/global.css`** — Added styles for the two-column inbox, `#EDF1FC` selected row, phone list/detail toggle, danger buttons, and Settings cards.
 - **Removed `client/src/pages/FormPlaceholderTabPage.tsx`** — Replaced by the real Inbox and Settings pages.
 
+## Phase 8a: Production readiness (single Render web service)
+
+### New files
+
+- **`package.json`** (project root) — Sets Node engine to `22.x` and adds `install:all` (`--include=dev` so builds have TypeScript and Vite), `build`, `start`, and `test` scripts.
+- **`README.md`** — Setup instructions, environment variable names (no values), single-service Render deployment steps, and how to verify `TRUST_PROXY` with `DEBUG_IP=true` and turn it back off.
+- **`server/tests/phase8a.test.ts`** — Tests SPA fallback (`/forms` loads `index.html`, while `/api`, `/api/...`, `/f`, and `/f/...` do not), Helmet CSP headers, configurable `TRUST_PROXY` blocking spoofed `X-Forwarded-For` headers, `GET /api/debug-ip` gated behind `DEBUG_IP=true`, atomic 20-form limit under concurrent requests, separate daily caps (500 inbox returning `429`, 200 spam dropping silently with success reply), and `env.ts` checks.
+
+### Updated files
+
+- **`server/package.json`** — Sets Node engine to `22.x`.
+- **`server/.env.example`** — Adds `TRUST_PROXY=` and `DEBUG_IP=` (names only).
+- **`server/src/config/env.ts`** — Validates `TRUST_PROXY` (`0`–`10`, default `0`) and `DEBUG_IP` (`"true"` / `"false"`, default `false`).
+- **`server/src/models/EmailQuota.ts`** — Exports `ONE_DAY_MS`, `MAX_INBOX_PER_DAY_PER_FORM = 500`, and `MAX_SPAM_PER_DAY_PER_FORM = 200`.
+- **`server/src/models/Form.ts`** & **`server/src/routes/forms.ts`** — Adds a partial unique `{ ownerId, formSlot }` index (`0`–`19`) with retry logic so the 20-form-per-account limit holds even when requests arrive simultaneously, while deleting a form frees its slot.
+- **`server/src/routes/publicSubmit.ts`** — Enforces separate atomic daily limits after spam checks so spam never consumes real message quota: over 200 spam/day replies as success without saving; over 500 inbox/day returns `429 DAILY_LIMIT_REACHED`.
+- **`server/src/app.ts`** — Applies configurable `trustProxy`, strict Helmet CSP (allowing Google Fonts, `'unsafe-inline'` for `style-src` only, `'self'` for `script-src`), optional `GET /api/debug-ip` only when `DEBUG_IP=true`, and static serving + SPA fallback skipping only `/api`, `/api/...`, `/f`, and `/f/...`.
+- **`server/src/server.ts`** — Passes `clientDistDir` in production, `trustProxy`, and `debugIp`; waits for pending background emails (up to 10s) before closing MongoDB on shutdown.
+
+
 
 
 

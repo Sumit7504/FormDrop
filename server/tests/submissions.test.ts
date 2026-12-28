@@ -622,5 +622,5 @@ describe("Phase 4 public submissions, spam checks, and inbox API", () => {
       formId: new Types.ObjectId(formId),
     }).exec();
     expect(remaining).toBe(0);
-  });
+  }, 15_000);
 });

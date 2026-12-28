@@ -38,6 +38,11 @@ const envSchema = z
       .trim()
       .regex(ENCRYPTION_KEY_REGEX, "ENCRYPTION_KEY must be a 64-character hex string")
       .optional(),
+    TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+    DEBUG_IP: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "test") {
